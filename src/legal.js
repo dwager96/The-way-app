@@ -81,7 +81,7 @@ const LEGAL = {
       ["h", "Children"],
       ["p", "The app is for adults 18 and older. We do not knowingly collect data from anyone under 18. If you believe a minor has signed up, contact us and we will delete the account."],
       ["h", "Where data is processed"],
-      ["p", "Data is processed in the United States [and wherever Google stores Firebase data for this project]. By using the app you agree to this."],
+      ["p", "Data is processed in the United States. Your saved records are stored by Google in its nam5 location, which uses data centers in the central United States (Iowa and Oklahoma). By using the app you agree to this."],
       ["h", "Changes to this policy"],
       ["p", "We will show a notice in the app before any material change takes effect."],
       ["h", "Contact"],
