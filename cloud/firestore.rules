@@ -37,7 +37,7 @@ service cloud.firestore {
         && shortText(request.resource.data.q3, 500)
         && shortText(request.resource.data.journey, 40)
         && shortText(request.resource.data.path, 40)
-        && request.resource.data.day is int
+        && request.resource.data.day is number
         && shortText(request.resource.data.at, 40)
         && shortText(request.resource.data.v, 20);
       allow read, delete: if isAdmin();

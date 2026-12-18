@@ -28,7 +28,7 @@ const FRIENDLY_ERRORS = {
   'auth/network-request-failed': 'No connection. Check your signal and try again.',
   'auth/requires-recent-login': 'For your security, enter your password again.',
   'unavailable': 'No connection right now. Your changes are kept on this device and will sync later.',
-  'permission-denied': 'The cloud refused this save (security rules). Sign out and back in.',
+  'permission-denied': 'The database refused this (its security rules said no). Please try again later.',
 };
 export function friendlyError(e) {
   const code = (e && e.code) || '';
