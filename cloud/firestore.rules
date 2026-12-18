@@ -1,0 +1,47 @@
+rules_version = '2';
+// The Way: Firestore security rules. Paste into Firebase console → Firestore Database → Rules → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)); }
+    function shortText(v, max) { return v is string && v.size() <= max; }
+
+    // Each tester's saved progress: only that account can read or change it.
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Admin list. Add your own account here in the console; the app can only check it.
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Wording edits made in Edit mode: everyone reads them, only admins change them.
+    match /content/{id} {
+      allow read: if true;
+      allow write: if isAdmin()
+        && request.resource.data.keys().hasOnly(['orig', 'text', 'at'])
+        && shortText(request.resource.data.orig, 20000)
+        && shortText(request.resource.data.text, 20000);
+      allow delete: if isAdmin();
+    }
+
+    // Feedback: any signed-in tester can send it (no account details are stored);
+    // only admins can read or delete it.
+    match /feedback/{id} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['q1', 'q2', 'q3', 'journey', 'path', 'day', 'at', 'v'])
+        && shortText(request.resource.data.q1, 500)
+        && shortText(request.resource.data.q2, 500)
+        && shortText(request.resource.data.q3, 500)
+        && shortText(request.resource.data.journey, 40)
+        && shortText(request.resource.data.path, 40)
+        && request.resource.data.day is int
+        && shortText(request.resource.data.at, 40)
+        && shortText(request.resource.data.v, 20);
+      allow read, delete: if isAdmin();
+      allow update: if false;
+    }
+  }
+}
