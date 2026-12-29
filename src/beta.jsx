@@ -9,7 +9,7 @@ const FEEDBACK_MAX = 500;
 
 /* The newer copy wins. Each change stamps data.updated, so a phone and a laptop stay in step. */
 const newer = (local, remote) => (!remote || (local.updated || "") >= (remote.updated || "") ? local : remote);
-const clearLocal = () => { try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(OWNER_KEY); } catch (e) {} };
+const clearLocal = () => { try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(OWNER_KEY); localStorage.removeItem("the-way-push-token"); } catch (e) {} };
 const errText = e => (window.UserCloud ? window.UserCloud.friendlyError(e) : (e && e.message) || "Something went wrong.");
 
 /* ─────────── LEGAL PAGES ─────────── */
@@ -154,6 +154,7 @@ function About({ go, user, openLegal, onSignOut, onDelete }) {
         {user && <span className="small">Signed in as {user.email}</span>}
         <button className="link-row" onClick={() => openLegal("terms")}><span className="t">Terms of Use</span><Icon.next /></button>
         <button className="link-row" onClick={() => openLegal("privacy")}><span className="t">Privacy Policy</span><Icon.next /></button>
+        <PushPanel where="about" />
         <button className="btn btn-quiet" onClick={onSignOut}>Sign out</button>
         <button className="btn btn-text danger" onClick={onDelete}>Delete my account and data</button>
       </div>
@@ -230,6 +231,59 @@ function Feedback({ data, cloud, onClose, onSent }) {
         <button className="btn btn-primary" disabled={!any || state === "sending"} onClick={send}>{state === "sending" ? "Sending…" : "Send feedback"}</button>
         <button className="btn btn-text" onClick={onClose}>Cancel</button>
       </div>
+    </div>
+  );
+}
+
+/* ─────────── NOTIFICATIONS (push reminders) ─────────── */
+
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isStandalone = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+const deviceName = () => isIOS() ? "iPhone or iPad" : /android/i.test(navigator.userAgent) ? "Android" : "Computer";
+
+function PushPanel({ where }) {
+  const cloud = window.__cloud;
+  const [state, setState] = useState("checking");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const check = async () => {
+    if (!cloud || !window.FIREBASE_VAPID_KEY) return setState("unavailable");
+    if (!(await cloud.pushSupported())) return setState(isIOS() && !isStandalone() ? "install" : "unsupported");
+    if (Notification.permission === "denied") return setState("blocked");
+    setState(cloud.pushOnHere() ? "on" : "off");
+  };
+  React.useEffect(() => { check(); }, []);
+  const turnOn = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await cloud.enablePush({ vapidKey: window.FIREBASE_VAPID_KEY, swUrl: "sw.js", device: deviceName() });
+      if (!r.ok) setState(r.permission === "denied" ? "blocked" : "off");
+      else setState("on");
+    } catch (e) {
+      setMsg(errText(e));
+    }
+    setBusy(false);
+  };
+  const turnOff = async () => {
+    setBusy(true);
+    await cloud.disablePush();
+    setBusy(false);
+    setState("off");
+  };
+  if (state === "checking") return null;
+  return (
+    <div className="card-tint stack" style={{ gap: 8 }}>
+      <span className="h3">{where === "remind" ? "Get these as notifications" : "Reminder notifications"}</span>
+      {state === "unavailable" && <p className="small" style={{ margin: 0 }}>Reminder notifications aren't switched on for the beta yet.</p>}
+      {state === "install" && <p className="small" style={{ margin: 0 }}>On iPhone, reminders only work from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open The Way from that icon and turn notifications on here.</p>}
+      {state === "unsupported" && <p className="small" style={{ margin: 0 }}>This browser can't show reminders. Use Chrome on Android, or add The Way to your iPhone's Home Screen.</p>}
+      {state === "blocked" && <p className="small" style={{ margin: 0 }}>Notifications are blocked for The Way on this device. To get reminders, allow them for The Way in your device's settings.</p>}
+      {state === "off" && <p className="small" style={{ margin: 0 }}>We'll send each reminder you set to this device, showing your habit. Reminders at moments in your day aren't sent yet.</p>}
+      {state === "on" && <p className="small" style={{ margin: 0 }}>✓ Notifications are on for this device. Each reminder you set will arrive here.</p>}
+      {msg && <p className="small form-error" role="alert">{msg}</p>}
+      {state === "off" && <button className="btn btn-quiet" disabled={busy} onClick={turnOn}>{busy ? "One moment…" : "Turn on notifications on this device"}</button>}
+      {state === "on" && where !== "remind" && <button className="btn btn-text" disabled={busy} onClick={turnOff}>Turn off notifications on this device</button>}
     </div>
   );
 }
@@ -439,6 +493,7 @@ function App({ cloud }) {
       });
       setReady(true);
       cloud.isAdmin().then(setAdmin);
+      cloud.touchPush();
     });
   }, []);
 
@@ -487,6 +542,7 @@ function App({ cloud }) {
 
   const signOut = async () => {
     await pushNow();
+    try { await cloud.disablePush(); } catch (e) {}
     try { await cloud.signOut(); } catch (e) {}
     clearLocal();
     setData(blank());
@@ -631,6 +687,7 @@ function boot() {
     return;
   }
   const cloud = window.UserCloud.createUserCloud({ firebaseConfig: window.FIREBASE_CONFIG, appId: "the-way", schema: 1, analytics: true });
+  window.__cloud = cloud;
   root.render(<App cloud={cloud} />);
 }
 boot();

@@ -13,7 +13,8 @@ import {
   sendPasswordResetEmail, signOut as fbSignOut, deleteUser, reauthenticateWithCredential,
   EmailAuthProvider, browserLocalPersistence, indexedDBLocalPersistence, initializeAuth
 } from 'firebase/auth';
-import { getFirestore, doc, getDoc, setDoc, addDoc, deleteDoc, collection, getDocs, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
+import { getFirestore, doc, getDoc, setDoc, addDoc, deleteDoc, updateDoc, deleteField, FieldPath, collection, getDocs, runTransaction, serverTimestamp } from 'firebase/firestore/lite';
+import { getMessaging, getToken, deleteToken, isSupported as messagingSupported } from 'firebase/messaging';
 import { initializeAnalytics, isSupported as analyticsSupported, logEvent as fbLogEvent, setAnalyticsCollectionEnabled } from 'firebase/analytics';
 
 const FRIENDLY_ERRORS = {
@@ -118,7 +119,44 @@ export function createUserCloud(opts) {
       const u = auth.currentUser; if (!u) throw new Error('Not signed in');
       if (password) await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, password));
       await deleteDoc(ref(u.uid));
+      try { await deleteDoc(doc(db, 'push', u.uid)); } catch (e) {}
       await deleteUser(u);
+    },
+
+    // Push reminders. push/{uid} holds this account's time zone and one entry per device
+    // that turned notifications on; the scheduled function reads it to send reminders.
+    async pushSupported() {
+      try { return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window) && await messagingSupported(); }
+      catch (e) { return false; }
+    },
+    async enablePush({ vapidKey, swUrl, device }) {
+      const u = auth.currentUser; if (!u) throw new Error('Not signed in');
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') return { ok: false, permission: perm };
+      const reg = await navigator.serviceWorker.register(swUrl);
+      await navigator.serviceWorker.ready;
+      const token = await getToken(getMessaging(app), { vapidKey, serviceWorkerRegistration: reg });
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago';
+      await setDoc(doc(db, 'push', u.uid), { tz, tokens: { [token]: { at: new Date().toISOString(), device: device || '' } } }, { merge: true });
+      try { localStorage.setItem('the-way-push-token', token); } catch (e) {}
+      return { ok: true, token };
+    },
+    async disablePush() {
+      const u = auth.currentUser;
+      let token = null;
+      try { token = localStorage.getItem('the-way-push-token'); } catch (e) {}
+      if (u && token) { try { await updateDoc(doc(db, 'push', u.uid), new FieldPath('tokens', token), deleteField()); } catch (e) {} }
+      try { await deleteToken(getMessaging(app)); } catch (e) {}
+      try { localStorage.removeItem('the-way-push-token'); } catch (e) {}
+    },
+    pushOnHere() {
+      try { return !!localStorage.getItem('the-way-push-token') && Notification.permission === 'granted'; } catch (e) { return false; }
+    },
+    async touchPush() {
+      // Keep the time zone current (travel, daylight saving moves are handled by the zone name).
+      const u = auth.currentUser; if (!u || !this.pushOnHere()) return;
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      try { await setDoc(doc(db, 'push', u.uid), { tz }, { merge: true }); } catch (e) {}
     },
 
     // Admins are listed in admins/{uid}, a collection only the Firebase console can write.

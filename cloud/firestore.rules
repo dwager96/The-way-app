@@ -11,6 +11,12 @@ service cloud.firestore {
       allow read, write: if signedIn() && request.auth.uid == uid;
     }
 
+    // Reminder notifications: this account's time zone and devices. Only that account
+    // (and the scheduled sender, which bypasses rules) can read or change it.
+    match /push/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
     // Admin list. Add your own account here in the console; the app can only check it.
     match /admins/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;

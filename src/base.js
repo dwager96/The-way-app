@@ -2086,7 +2086,9 @@ function Remind({
     style: {
       margin: 0
     }
-  }, __t("Beta note: reminders are shown here but don't fire yet. The real ones need the mobile app."))), __t(first && /*#__PURE__*/React.createElement("div", {
+  }, __t("Beta note: reminders at moments in your day need the mobile app. Reminders at set times arrive as notifications once you turn them on below."))), /*#__PURE__*/React.createElement(PushPanel, {
+    where: "remind"
+  }), __t(first && /*#__PURE__*/React.createElement("div", {
     className: "stack",
     style: {
       gap: 8

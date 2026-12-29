@@ -9,3 +9,7 @@ window.FIREBASE_CONFIG = {
   appId: "1:676038324217:web:f7a94c305023706d11d728",
   measurementId: "G-46F18H8338"
 };
+
+// Web Push public key (Firebase console → Project settings → Cloud Messaging → Web Push certificates).
+// Safe to publish. Empty = reminder notifications are off.
+window.FIREBASE_VAPID_KEY = "";
