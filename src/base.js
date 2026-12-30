@@ -1948,7 +1948,7 @@ function Remind({
         reminders: skip ? [] : reminders
       } : x)
     }));
-    finish(h.id, params.edit);
+    finish(h.id, params.edit, !skip && times.length > 0);
   };
   const onBack = () => {
     if (!params.edit) update(d => ({

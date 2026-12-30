@@ -241,18 +241,54 @@ const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.
 const isStandalone = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
 const deviceName = () => isIOS() ? "iPhone or iPad" : /android/i.test(navigator.userAgent) ? "Android" : "Computer";
 
+/* Where this device stands: on, off, install (iPhone outside the Home Screen app),
+   blocked, unsupported, or unavailable (no key configured). */
+async function pushState(cloud) {
+  if (!cloud || !window.FIREBASE_VAPID_KEY) return "unavailable";
+  if (!(await cloud.pushSupported())) return isIOS() && !isStandalone() ? "install" : "unsupported";
+  if (Notification.permission === "denied") return "blocked";
+  return cloud.pushOnHere() ? "on" : "off";
+}
+
+/* Asked right after someone saves a reminder time while this device can't show it yet. */
+function PushAsk({ cloud, initial, onDone }) {
+  const [state, setState] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const turnOn = async () => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await cloud.enablePush({ vapidKey: window.FIREBASE_VAPID_KEY, swUrl: "sw.js", device: deviceName() });
+      if (r.ok) { onDone(true); return; }
+      setState(r.permission === "denied" ? "blocked" : "off");
+    } catch (e) {
+      setMsg(errText(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="overlay">
+      <div className="sheet stack" style={{ gap: 12 }} role="dialog" aria-label="Turn on notifications">
+        <div className="grabber" />
+        <span className="h3">Your reminder is saved. Turn on notifications so it reaches you?</span>
+        {state === "off" && <p className="lede" style={{ fontSize: 15 }}>This device won't show your reminders until notifications are on. Your phone will ask you to allow them.</p>}
+        {state === "install" && <p className="lede" style={{ fontSize: 15 }}>On iPhone, reminders only work from the Home Screen. In Safari, tap Share, then Add to Home Screen. Open The Way from that icon, then turn notifications on from the About tab.</p>}
+        {state === "blocked" && <p className="lede" style={{ fontSize: 15 }}>Notifications are blocked for The Way on this device. To get reminders, allow them for The Way in your device's settings.</p>}
+        {msg && <p className="small form-error" role="alert">{msg}</p>}
+        {state === "off" && <button className="btn btn-primary" disabled={busy} onClick={turnOn}>{busy ? "One moment…" : "Turn on notifications"}</button>}
+        <button className={state === "off" ? "btn btn-text" : "btn btn-primary"} disabled={busy} onClick={() => onDone(false)}>Continue without notifications</button>
+      </div>
+    </div>
+  );
+}
+
 function PushPanel({ where }) {
   const cloud = window.__cloud;
   const [state, setState] = useState("checking");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
-  const check = async () => {
-    if (!cloud || !window.FIREBASE_VAPID_KEY) return setState("unavailable");
-    if (!(await cloud.pushSupported())) return setState(isIOS() && !isStandalone() ? "install" : "unsupported");
-    if (Notification.permission === "denied") return setState("blocked");
-    setState(cloud.pushOnHere() ? "on" : "off");
-  };
-  React.useEffect(() => { check(); }, []);
+  React.useEffect(() => { pushState(cloud).then(setState); }, []);
   const turnOn = async () => {
     setBusy(true);
     setMsg("");
@@ -607,9 +643,17 @@ function App({ cloud }) {
       flash("Saved for later");
     }
   };
-  const finishReminder = (habitId, edit) => {
-    if (edit) { back(); flash("Reminders updated"); return; }
-    if (data.onboarded) { toApp("today"); flash("New practice added"); } else go("commit", { habitId });
+  const [pushAsk, setPushAsk] = useState(null);
+  const afterReminder = (habitId, edit, pushed) => {
+    if (edit) { back(); flash(pushed ? "Reminders updated. Notifications are on." : "Reminders updated"); return; }
+    if (data.onboarded) { toApp("today"); flash(pushed ? "New practice added. Notifications are on." : "New practice added"); } else { go("commit", { habitId }); if (pushed) flash("Notifications are on"); }
+  };
+  const finishReminder = async (habitId, edit, hasTimes) => {
+    if (hasTimes) {
+      const st = await pushState(cloud);
+      if (st === "off" || st === "install" || st === "blocked") { setPushAsk({ habitId, edit, st }); return; }
+    }
+    afterReminder(habitId, edit, false);
   };
 
   const inApp = data.onboarded;
@@ -673,6 +717,7 @@ function App({ cloud }) {
       {editing && <AdminSheet item={editing} onSave={saveOverride} onRestore={restoreOverride} onClose={() => setEditing(null)} />}
       {showEdits && <AdminList overrides={OV} onRestore={restoreOverride} onClose={() => setShowEdits(false)} />}
       {admin && inbox && <AdminInbox cloud={cloud} onClose={() => setInbox(false)} />}
+      {pushAsk && <PushAsk cloud={cloud} initial={pushAsk.st} onDone={on => { const a = pushAsk; setPushAsk(null); afterReminder(a.habitId, a.edit, on); }} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </>
   );
